@@ -29,6 +29,7 @@ jobs:
       - name: Set up mise
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5
         with:
+          install_args: python uv
           cache: true
 
       # The committed version is a placeholder; the release tag is the version
@@ -37,11 +38,8 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: uv version --frozen "$TAG"
 
-      - name: Build distributions
+      - name: Build and check distributions
         run: mise run build
-
-      - name: Check distributions
-        run: uvx twine check dist/*
 
       - name: Upload distributions
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

@@ -6,10 +6,7 @@ on:
   push:
     branches:
       - master
-  pull_request:
-    types:
-      - opened
-      - synchronize
+  pull_request: {}
   workflow_dispatch: {}
 
 permissions:
@@ -21,23 +18,8 @@ concurrency:
 
 jobs:
   check:
-    name: Lint, type check, test and build
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Set up mise
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5
-        with:
-          cache: true
-
-      - name: Lint, type check, test and build
-        run: >-
-          mise run -c
-          lint :::
-          typecheck :::
-          test :::
-          build
+    uses: timmo001/workflows/.github/workflows/run-mise-task.yml@1bd72d10cf6e0cee9a3f4dccd8b7690e9eb9212f # 20261223.0
+    with:
+      name: Lint, type check, test and build
+      task: check
+      install-args: python uv
