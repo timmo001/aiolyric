@@ -1,0 +1,8 @@
+---
+# Tool releases aiolyric was last reviewed against. Upkeep's drift job compares
+# each with the newest release and hands a moved one to an agent to review, with
+# the note below. Renovate follows Core's Python and aiohttp versions.
+tools:
+  - repo: home-assistant/core
+    reviewed: 2026.12.3
+    review: Bring the Ruff rules in pyproject.toml in line with Core's pyproject.toml at the new tag, keeping the rules that only fit Core out. Then read homeassistant/components/lyric for changes to how it calls this library, such as the LyricClient subclass in api.py, the get_ methods and exceptions in coordinator.py and const.py, the update_ methods in climate.py, switch.py and select.py, and the device, location and priority properties its entities read. Check that each still exists and returns what Core expects.
