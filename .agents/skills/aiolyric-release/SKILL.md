@@ -21,13 +21,11 @@ Check `master` has passed the Check workflow first, so the release builds the sa
 
 ### Notes
 
-Write the release notes by hand rather than using GitHub's generated list. Read `git log <previous version>..<master commit>` and the previous release (`gh release view <version> --json body -q .body`), and follow the `writing-style` skill:
+Write the notes with the `groundwork-release-notes` skill, from `git log <previous version>..<master commit>`. For aiolyric:
 
-- One or two sentences on what the release does.
-- `##` sections such as `Fixes`, `Features`, `Dependencies` and `Maintenance`.
-- Bullets that start with a verb and name real identifiers in backticks. Link PRs as `(#123)`.
-- Credit first-time contributors under `New contributors`.
-- End with `**Full Changelog**: https://github.com/timmo001/aiolyric/compare/<previous version>...<version>`.
+- The reader is someone calling the library, usually Home Assistant's `lyric` integration. Name the methods, properties and exceptions that changed in backticks.
+- Anything that breaks a caller, such as a renamed property, a removed method or an exception that's raised or caught differently, goes under `### Breaking` with how to update.
+- Say so in the opening sentence when nothing in the package's code changed.
 
 ### Publish
 

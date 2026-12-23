@@ -9,24 +9,24 @@ The `aiolyric` package is the library Home Assistant's `lyric` integration uses 
 
 ## Tasks
 
-All tasks live in `mise.toml` and run from the repository root. mise provides Python and uv, and the tasks keep the venv at `.venv`.
+All tasks live in `mise.toml` and run from the repository root. mise provides Python and uv, and `uv run --frozen` keeps `.venv` in step with `uv.lock`.
 
-- **Lint, type check and test**: `mise run check`
-- **Lint**: `mise run lint` (Ruff, Ruff format check and Pylint)
+- **Lint, type check, test and build**: `mise run check`, which is what CI runs
+- **Lint**: `mise run lint` (Ruff and its format check)
 - **Type check**: `mise run typecheck`
 - **Format**: `mise run format`
 - **Test all**: `mise run test`
 - **Test single**: `mise run test tests/test_module.py::test_function`
-- **Build**: `mise run build`
+- **Build**: `mise run build`, which also checks the package for PyPI
 
-CI runs `mise run -c lint ::: typecheck ::: test ::: build` from `.github/workflows/check.yml`.
+`hk check --all` runs the Markdown, YAML and GitHub Actions lints, plus Ruff. After changing a dependency in `pyproject.toml`, run `uv lock` and commit `uv.lock` with it.
 
 ## Code Style
 
 - **Python**: the `requires-python` version in `pyproject.toml`, which follows Home Assistant. Don't use `from __future__ import annotations`.
 - **Formatting**: 4-space indentation, Ruff formatter, 88 char line length
 - **Imports**: sorted by Ruff, absolute imports for parent modules
-- **Types**: Use type hints, prefer `|` union syntax, dataclasses with slots
+- **Types**: Use type hints, prefer `|` union syntax. The models are plain classes with a property per field, reading the JSON they were given (`LyricBaseObject` in `aiolyric/objects/base.py`)
 - **Naming**: snake_case for variables/functions, PascalCase for classes
 - **Error handling**: Use specific exceptions, avoid bare except clauses
 - **Docstrings**: Google-style, present tense
@@ -38,6 +38,6 @@ CI runs `mise run -c lint ::: typecheck ::: test ::: build` from `.github/workfl
 
 ## Tests
 
-- pytest with syrupy for snapshots. `asyncio_mode` is `auto`.
+- pytest with plain asserts, no snapshots. `asyncio_mode` is `auto`.
 - `tests/conftest.py` mocks every API URL with aioresponses, and `tests/__init__.py` holds the fixture responses. Add a mock there for any new endpoint.
 - For update methods, assert on the JSON actually sent (see `last_sent_json` in `tests/test_init.py`), not only that the call succeeds.
