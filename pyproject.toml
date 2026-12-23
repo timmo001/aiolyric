@@ -48,7 +48,7 @@ dev = [
     "ruff==0.17.6",
 ]
 # Checks the built package, in an environment of its own
-release = ["twine==6.2.0"]
+release = ["twine==7.0.0"]
 
 [tool.setuptools.packages.find]
 include = ["aiolyric*"]
