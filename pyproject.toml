@@ -45,7 +45,7 @@ dev = [
     "pytest-cov==7.1.0",
     "pytest-sugar==1.1.1",
     "pytest-timeout==2.4.0",
-    "ruff==0.17.6",
+    "ruff==0.17.8",
 ]
 # Checks the built package, in an environment of its own
 release = ["twine==6.2.0"]
