@@ -83,7 +83,10 @@ filterwarnings = [
 
 [tool.ruff]
 required-version = ">=0.16.9"
-extend-exclude = [".agents"]
+extend-exclude = [
+    ".agents",
+    "aiolyric-*", # Made and removed by uv build, which check runs alongside Ruff
+]
 
 [tool.ruff.lint]
 select = [
