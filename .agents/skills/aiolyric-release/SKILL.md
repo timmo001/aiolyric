@@ -21,7 +21,7 @@ Check `master` has passed the Check workflow first, so the release builds the sa
 
 ### Notes
 
-Write the notes with the `groundwork-release-notes` skill, from `git log <previous version>..<master commit>`. For aiolyric:
+Write the notes from `git log <previous version>..<master commit>`, with the `groundwork-release-notes` skill. That's a shared skill, not one in this repository. For aiolyric:
 
 - The reader is someone calling the library, usually Home Assistant's `lyric` integration. Name the methods, properties and exceptions that changed in backticks.
 - Anything that breaks a caller, such as a renamed property, a removed method or an exception that's raised or caught differently, goes under `### Breaking` with how to update.

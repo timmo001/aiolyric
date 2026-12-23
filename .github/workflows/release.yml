@@ -27,7 +27,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up mise
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install_args: python uv
           cache: true
@@ -39,6 +39,9 @@ jobs:
         run: uv version --frozen "$TAG"
 
       - name: Build and check distributions
+        env:
+          # The build needs only Python and uv, not the hook's linters
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
         run: mise run build
 
       - name: Upload distributions
@@ -66,5 +69,4 @@ jobs:
           path: dist/
 
       - name: Publish distributions to PyPI
-        # release/v1
-        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33
+        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
