@@ -402,6 +402,16 @@ class LyricDevice(LyricBaseClient):
         return self.attributes.get("deviceOsVersion", None)
 
     @property
+    def firmware_version(self):
+        """Return the firmware version. Honeywell documents it on a D6."""
+        return self.attributes.get("firmwareVersion", None)
+
+    @property
+    def thermostat_version(self):
+        """Return the thermostat version. Honeywell documents it on a Round."""
+        return self.attributes.get("thermostatVersion", None)
+
+    @property
     def user_defined_device_name(self):
         """Return the name the user gave the device."""
         return self.attributes.get("userDefinedDeviceName", None)

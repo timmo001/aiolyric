@@ -91,6 +91,8 @@ def test_round(devices: dict[str, LyricDevice]) -> None:
     """Test the documented Lyric Round, which has no hold status or schedule type."""
     device = devices["Round"]
     assert device.device_model == "Round"
+    assert device.thermostat_version == "02.02.20.00"
+    assert device.firmware_version is None
     assert device.device_id == "TCC-2345678"
     assert device.mac_id == "00005E005307"
     assert device.is_provisioned is False
@@ -114,6 +116,8 @@ def test_d6(devices: dict[str, LyricDevice]) -> None:
     """Test the documented D6, which is on vacation hold."""
     device = devices["D6"]
     assert device.device_model == "D6"
+    assert device.firmware_version == "1.1.0.0"
+    assert device.thermostat_version is None
     assert device.vacation_hold.enabled is True
     assert device.changeable_values.mode == "Off"
     assert device.changeable_values.heat_cool_mode == "Heat"
