@@ -38,7 +38,7 @@ class LyricClient(ABC):
     async def get(
         self,
         url: str,
-        **kwargs,
+        **kwargs: Any,
     ) -> ClientResponse:
         """Make a GET request."""
         return await self.request("GET", url, **kwargs)
@@ -46,7 +46,7 @@ class LyricClient(ABC):
     async def post(
         self,
         url: str,
-        **kwargs,
+        **kwargs: Any,
     ) -> ClientResponse:
         """Make a POST request."""
         return await self.request(
@@ -58,7 +58,7 @@ class LyricClient(ABC):
     async def put(
         self,
         url: str,
-        **kwargs,
+        **kwargs: Any,
     ) -> ClientResponse:
         """Make a PUT request."""
         return await self.request(
@@ -71,7 +71,7 @@ class LyricClient(ABC):
         self,
         method: str,
         url: str,
-        **kwargs,
+        **kwargs: Any,
     ) -> ClientResponse:
         """Make a request, and return the answer when its status is 200.
 

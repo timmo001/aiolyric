@@ -15,7 +15,7 @@ from .objects.location import LyricLocation
 from .objects.priority import LyricPriority, LyricRoom
 
 
-def _objects(json: Any) -> list[dict]:
+def _objects(json: Any) -> list[dict[str, Any]]:
     """Return a list of objects from an answer, where null means an empty one."""
     if json is None:
         return []
@@ -45,13 +45,13 @@ class Lyric:
         self._client = client
         self._client_id = client_id
         self._devices: list[LyricDevice] = []
-        self._devices_dict: dict = {}
+        self._devices_dict: dict[str | None, LyricDevice] = {}
         self._locations: list[LyricLocation] = []
-        self._locations_dict: dict = {}
+        self._locations_dict: dict[int | None, LyricLocation] = {}
         self._priorities_dict: dict[str, LyricPriority] = {}
-        self._rooms_dict: dict[str, dict[int, LyricRoom]] = {}
+        self._rooms_dict: dict[str, dict[int | None, LyricRoom]] = {}
         self._groups_dict: dict[str, dict[int, LyricGroup]] = {}
-        self._thermostat_locks: defaultdict[str, asyncio.Lock] = defaultdict(
+        self._thermostat_locks: defaultdict[str | None, asyncio.Lock] = defaultdict(
             asyncio.Lock
         )
         # How many changes were accepted, and each device's last with its number
@@ -69,7 +69,7 @@ class Lyric:
         return self._devices
 
     @property
-    def devices_dict(self) -> dict:
+    def devices_dict(self) -> dict[str | None, LyricDevice]:
         """Return the devices dict."""
         return self._devices_dict
 
@@ -79,7 +79,7 @@ class Lyric:
         return self._locations
 
     @property
-    def locations_dict(self) -> dict:
+    def locations_dict(self) -> dict[int | None, LyricLocation]:
         """Return the locations dict."""
         return self._locations_dict
 
@@ -89,7 +89,7 @@ class Lyric:
         return self._priorities_dict
 
     @property
-    def rooms_dict(self) -> dict[str, dict[int, LyricRoom]]:
+    def rooms_dict(self) -> dict[str, dict[int | None, LyricRoom]]:
         """Return the rooms dict, keyed by device MAC address then room ID."""
         return self._rooms_dict
 
@@ -104,7 +104,9 @@ class Lyric:
     ) -> None:
         """Get Devices."""
 
-        def read(json: Any) -> tuple[list[LyricDevice], dict]:
+        def read(
+            json: Any,
+        ) -> tuple[list[LyricDevice], dict[str | None, LyricDevice]]:
             devices = [LyricDevice(self._client, device) for device in _objects(json)]
             return devices, {device.mac_id: device for device in devices}
 
@@ -120,7 +122,9 @@ class Lyric:
     async def get_locations(self) -> None:
         """Get Locations."""
 
-        def read(json: Any) -> tuple[list[LyricLocation], dict]:
+        def read(
+            json: Any,
+        ) -> tuple[list[LyricLocation], dict[int | None, LyricLocation]]:
             locations = [
                 LyricLocation(self._client, location) for location in _objects(json)
             ]
@@ -146,7 +150,7 @@ class Lyric:
     ) -> None:
         """Get Priority, which contains accessory information."""
 
-        def read(json: Any) -> tuple[str, LyricPriority, dict[int, LyricRoom]]:
+        def read(json: Any) -> tuple[str, LyricPriority, dict[int | None, LyricRoom]]:
             priority = LyricPriority(json)
             # Rooms contain motion, temp, and humidity averages for all accessories in a room
             rooms = [
@@ -309,7 +313,7 @@ class Lyric:
         """Update Priority."""
         self.logger.debug("Update Priority")
 
-        priority: dict = {
+        priority: dict[str, Any] = {
             "priorityType": priority_type,
         }
 

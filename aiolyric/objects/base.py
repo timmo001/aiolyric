@@ -1,6 +1,7 @@
 """Lyric base."""
 
 import logging
+from typing import Any
 
 from aiolyric.client import LyricClient
 
@@ -12,7 +13,7 @@ class LyricBaseObject:
 
     def __init__(
         self,
-        attributes: dict,
+        attributes: dict[str, Any],
     ) -> None:
         """Initialize."""
         self.attributes = attributes
@@ -24,7 +25,7 @@ class LyricBaseClient(LyricBaseObject):
     def __init__(
         self,
         client: LyricClient,
-        attributes: dict,
+        attributes: dict[str, Any],
     ) -> None:
         """Initialise."""
         super().__init__(attributes)

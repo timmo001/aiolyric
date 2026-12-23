@@ -4,11 +4,18 @@ The expected values are written out rather than read back from the fixture, so a
 key that's wrong in the library can't pass by being wrong in the test as well.
 """
 
+from collections.abc import Iterator
+from inspect import getmembers
+from typing import Any, Union, get_args, get_origin
+
 import pytest
 
 from aiolyric.client import LyricClient
+from aiolyric.objects.base import LyricBaseObject
 from aiolyric.objects.device import LyricDevice
+from aiolyric.objects.group import LyricGroup
 from aiolyric.objects.location import LyricLocation
+from aiolyric.objects.priority import LyricPriority
 
 
 @pytest.fixture
@@ -160,6 +167,58 @@ def test_values_home_assistant_reads_on_every_device(
         assert device.changeable_values.auto_changeover_active is None
         assert "fan" not in device.settings.attributes
         assert device.settings.device_pairing_enabled is True
+
+
+def fits(value: Any, kind: Any) -> bool:
+    """Return if a value is what an annotation says, where a float can be an int."""
+    args = get_args(kind)
+    if get_origin(kind) is Union:
+        return any(fits(value, arg) for arg in args)
+    if get_origin(kind) is list:
+        return type(value) is list and all(fits(item, args[0]) for item in value)
+    if get_origin(kind) is dict:
+        return type(value) is dict and all(
+            fits(key, args[0]) and fits(item, args[1]) for key, item in value.items()
+        )
+    return type(value) is kind or (kind is float and type(value) is int)
+
+
+def wrong_types(item: LyricBaseObject) -> Iterator[str]:
+    """Yield each property under an object with a value its annotation rules out."""
+    for name, prop in getmembers(
+        type(item), lambda member: isinstance(member, property)
+    ):
+        value = getattr(item, name)
+        kind = prop.fget.__annotations__["return"]
+        if not fits(value, kind):
+            yield f"{type(item).__name__}.{name} is {value!r}, not {kind}"
+        for child in value if isinstance(value, list) else [value]:
+            if isinstance(child, LyricBaseObject):
+                yield from wrong_types(child)
+
+
+def test_values_fit_their_types(
+    lyric_client: LyricClient,
+    locations_documented_response: list[dict],
+    location_fixture_response: dict,
+    device_fixture_response: dict,
+    priority_classic_fixture_response: dict,
+    priority_fixture_response: dict,
+    group_fixture_response: dict,
+) -> None:
+    """Test every property gives what its annotation says, or mypy misleads callers.
+
+    The hand-written location and device have values Honeywell's examples lack.
+    """
+    answers = [
+        *(LyricLocation(lyric_client, item) for item in locations_documented_response),
+        LyricLocation(lyric_client, location_fixture_response),
+        LyricDevice(lyric_client, device_fixture_response),
+        LyricPriority(priority_classic_fixture_response),
+        LyricPriority(priority_fixture_response),
+        LyricGroup(group_fixture_response),
+    ]
+    assert [wrong for answer in answers for wrong in wrong_types(answer)] == []
 
 
 def test_values_the_fixtures_lack() -> None:

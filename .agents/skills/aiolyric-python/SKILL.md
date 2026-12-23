@@ -26,7 +26,10 @@ All tasks live in `mise.toml` and run from the repository root. mise provides Py
 - **Python**: the `requires-python` version in `pyproject.toml`, which follows Home Assistant. Don't use `from __future__ import annotations`.
 - **Formatting**: 4-space indentation, Ruff formatter, 88 char line length
 - **Imports**: sorted by Ruff, absolute imports for parent modules
-- **Types**: Use type hints, prefer `|` union syntax. The models are plain classes with a property per field, reading the JSON they were given (`LyricBaseObject` in `aiolyric/objects/base.py`)
+- **Types**: Use type hints, prefer `|` union syntax. The models are plain classes with a property per field, reading the JSON they were given (`LyricBaseObject` in `aiolyric/objects/base.py`). mypy is strict, but takes a property's return type on trust, because JSON is `Any`:
+  - A property that gives None when its key is missing is `| None`. One with a default has the default's type, though it still gives None if Honeywell sends `null`. No known answer does that.
+  - Take the type from Honeywell's documented answer, or its docs, not from the name. Readings and setpoints are `float`, even where the example is whole. `test_values_fit_their_types` checks them against the answers in the tests, so add a new key to one.
+  - Dicts keyed by an ID from the JSON have `| None` keys, as the ID can be missing.
 - **Naming**: snake_case for variables/functions, PascalCase for classes
 - **Error handling**: Use specific exceptions, avoid bare except clauses
 - **Docstrings**: Google-style, present tense
