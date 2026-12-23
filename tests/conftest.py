@@ -1,140 +1,106 @@
 """Fixtures for testing."""
 
 from collections.abc import AsyncGenerator
-from unittest.mock import Mock
+from copy import deepcopy
+import logging
 
-from aiohttp import ClientResponse, ClientSession
-from aioresponses import aioresponses, core as aioresponses_core
+from aiohttp import ClientSession
+from aiointercept import aiointercept
 import pytest
 
 from aiolyric.client import LyricClient
-from aiolyric.const import AUTH_URL, BASE_URL, TOKEN_URL
 
 from . import (
-    RESPONSE_JSON_BASIC,
+    API_URL,
     RESPONSE_JSON_DEVICE,
     RESPONSE_JSON_GROUP,
     RESPONSE_JSON_LOCATION,
-    RESPONSE_JSON_PRIORITY,
-    RESPONSE_JSON_PRIORITY_CLASSIC,
+    load_fixture,
 )
 
+ACCESS_TOKEN = "secret-token"
 
-@pytest.fixture(autouse=True)
-def mock_aioresponse():
-    """Return a client session."""
 
-    class CompatibleClientResponse(ClientResponse):
-        def __init__(self, *args, **kwargs):
-            kwargs["stream_writer"] = Mock(output_size=0)
-            super().__init__(*args, **kwargs)
+class TokenClient(LyricClient):
+    """A client that always has the same token."""
 
-    with (
-        pytest.MonkeyPatch.context() as monkeypatch,
-        aioresponses() as mocker,
-    ):
-        monkeypatch.setattr(
-            aioresponses_core,
-            "ClientResponse",
-            CompatibleClientResponse,
-        )
-        mocker.get(
-            AUTH_URL,
-            payload=RESPONSE_JSON_BASIC,
-            status=200,
-            repeat=True,
-        )
-        mocker.get(
-            TOKEN_URL,
-            payload=RESPONSE_JSON_BASIC,
-            status=200,
-            repeat=True,
-        )
-        mocker.get(
-            BASE_URL,
-            payload=RESPONSE_JSON_BASIC,
-            status=200,
-            repeat=True,
-        )
-        mocker.get(
-            f"{BASE_URL}/devices?apikey=test&locationId=1",
-            payload=[RESPONSE_JSON_DEVICE],
-            status=200,
-            repeat=True,
-        )
-        mocker.get(
-            f"{BASE_URL}/locations?apikey=test",
-            payload=[RESPONSE_JSON_LOCATION],
-            status=200,
-            repeat=True,
-        )
-        mocker.get(
-            f"{BASE_URL}/devices/thermostats/test/priority?apikey=test&locationId=1",
-            payload=RESPONSE_JSON_PRIORITY,
-            status=200,
-            repeat=True,
-        )
-        mocker.get(
-            f"{BASE_URL}/devices/thermostats/test/group/0/rooms?apikey=test&locationId=1",
-            payload=RESPONSE_JSON_GROUP,
-            status=200,
-            repeat=True,
-        )
-        mocker.post(
-            f"{BASE_URL}/devices/thermostats/LCC-00A01AB1ABCD?apikey=test&locationId=123456",
-            payload=RESPONSE_JSON_BASIC,
-            status=200,
-            repeat=True,
-        )
-        mocker.post(
-            f"{BASE_URL}/devices/thermostats/LCC-00A01AB1ABCD/fan?apikey=test&locationId=123456",
-            payload=RESPONSE_JSON_BASIC,
-            status=200,
-            repeat=True,
-        )
-
-        mocker.put(
-            f"{BASE_URL}/devices/thermostats/LCC-00A01AB1ABCD/priority?apikey=test&locationId=123456",
-            payload=RESPONSE_JSON_BASIC,
-            status=200,
-            repeat=True,
-        )
-
-        yield mocker
+    async def async_get_access_token(self) -> str:
+        """Return the access token."""
+        return ACCESS_TOKEN
 
 
 @pytest.fixture
-async def lyric_client() -> AsyncGenerator[LyricClient]:
-    """Return a LyricClient."""
+async def mock_api(
+    caplog: pytest.LogCaptureFixture,
+) -> AsyncGenerator[aiointercept]:
+    """Answer Resideo's URLs from a local server.
+
+    Each test adds the answers it needs. The test fails if a request had no
+    answer, even when the library hides the error, or if an answer was never
+    used. Give `repeat` a number: an answer with `repeat=True` is never used up.
+    """
+    async with aiointercept(mock_external_urls=True) as mocker:
+        # aiointercept only logs unanswered requests to addresses it has been given,
+        # so give it Resideo's, then drop the answer
+        mocker.get(API_URL)
+        mocker.handlers.clear()
+
+        yield mocker
+
+        unanswered = [
+            record.getMessage()
+            for when in ("setup", "call")
+            for record in caplog.get_records(when)
+            if record.name.startswith("aiointercept")
+            and record.levelno >= logging.WARNING
+        ]
+        assert not unanswered, "a request had no answer"
+        unused = [
+            f"{method} {url}"
+            for (url, method), answers in mocker.handlers.items()
+            if answers
+        ]
+        assert not unused, "an answer was never used"
+
+
+@pytest.fixture
+async def lyric_client(mock_api: aiointercept) -> AsyncGenerator[LyricClient]:
+    """Return a LyricClient that talks to the local server."""
     async with ClientSession() as session:
-        yield LyricClient(session=session)
+        yield TokenClient(session)
 
 
 @pytest.fixture
 def device_fixture_response() -> dict:
     """Return a fixture response for a device."""
-    return RESPONSE_JSON_DEVICE
+    return deepcopy(RESPONSE_JSON_DEVICE)
 
 
 @pytest.fixture
 def location_fixture_response() -> dict:
     """Return a fixture response for a location."""
-    return RESPONSE_JSON_LOCATION
+    return deepcopy(RESPONSE_JSON_LOCATION)
+
+
+@pytest.fixture
+def locations_documented_response() -> list[dict]:
+    """Return Honeywell's documented locations."""
+    return load_fixture("locations.json")
 
 
 @pytest.fixture
 def priority_fixture_response() -> dict:
     """Return a fixture response for a priority."""
-    return RESPONSE_JSON_PRIORITY
+    return load_fixture("priority_t9_t10.json")
 
 
 @pytest.fixture
 def priority_classic_fixture_response() -> dict:
-    """Return a classic schema fixture response for a priority."""
-    return RESPONSE_JSON_PRIORITY_CLASSIC
+    """Return Honeywell's documented priority, in the classic schema."""
+    return load_fixture("priority_t9_t10_classic.json")
 
 
 @pytest.fixture
 def group_fixture_response() -> dict:
     """Return a fixture response for the rooms in a group."""
-    return RESPONSE_JSON_GROUP
+    return deepcopy(RESPONSE_JSON_GROUP)

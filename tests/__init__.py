@@ -1,8 +1,18 @@
 """Setup for tests."""
 
-from typing import Final
+import json
+from pathlib import Path
+from typing import Any, Final
 
-RESPONSE_JSON_BASIC: Final[dict] = {"test": "test"}
+# Written out, not read from the library, so a wrong address there fails
+API_URL: Final[str] = "https://api.honeywellhome.com/v2"
+
+
+def load_fixture(name: str) -> Any:
+    """Return the JSON in a file in tests/fixtures."""
+    path = Path(__file__).parent / "fixtures" / name
+    return json.loads(path.read_text(encoding="utf-8"))
+
 
 RESPONSE_JSON_DEVICE: Final[dict] = {
     "locationID": 123456,
@@ -29,14 +39,14 @@ RESPONSE_JSON_DEVICE: Final[dict] = {
     },
     "deviceClass": "Thermostat",
     "deviceType": "Thermostat",
-    "deviceID": "LCC-00A01AB1ABCD",
+    "deviceID": "LCC-00005E005310",
     "deviceOsVersion": "RCHT8610WF2006",
     "userDefinedDeviceName": "Hallway",
     "name": "Thermostat",
     "isAlive": True,
     "isUpgrading": False,
     "isProvisioned": True,
-    "macID": "00A01AB1ABCD",
+    "macID": "00005E005310",
     "deviceSettings": {},
     "service": {"mode": "Up"},
     "deviceRegistrationDate": "2019-01-01T19:32:20.4766667",
@@ -124,14 +134,14 @@ RESPONSE_JSON_LOCATION: Final[dict] = {
             },
             "deviceClass": "Thermostat",
             "deviceType": "Thermostat",
-            "deviceID": "LCC-00D02DD9CADE",
+            "deviceID": "LCC-00005E005311",
             "deviceOsVersion": "RCHT8610WF2006",
             "userDefinedDeviceName": "Thermostat",
             "name": "Thermostat",
             "isAlive": True,
             "isUpgrading": False,
             "isProvisioned": True,
-            "macID": "00D02DD9CADE",
+            "macID": "00005E005311",
             "deviceSettings": {},
             "service": {"mode": "Up"},
             "deviceRegistrationDate": "2019-04-04T19:32:20.4766667",
@@ -184,7 +194,7 @@ RESPONSE_JSON_LOCATION: Final[dict] = {
             "connectedHomeAccountExists": True,
             "locationRoleMapping": [
                 {
-                    "locationID": 1214161,
+                    "locationID": 1234567,
                     "role": "Adult",
                     "locationName": "Home",
                     "status": 1,
@@ -201,7 +211,7 @@ RESPONSE_JSON_LOCATION: Final[dict] = {
     "geoFences": [
         {
             "geofenceEnabled": True,
-            "geoFenceID": 566868,
+            "geoFenceID": 345678,
             "latitude": 51.5,
             "longitude": -0.12,
             "radius": 500,
@@ -237,120 +247,8 @@ RESPONSE_JSON_LOCATION: Final[dict] = {
     },
 }
 
-RESPONSE_JSON_PRIORITY: Final[dict] = {
-    "deviceId": "00A01AB1ABCD",
-    "priorityStatus": "NoHold",
-    "priority": {
-        "priorityType": "PickARoom",
-        "selectedRooms": [0],
-        "rooms": [
-            {
-                "id": 0,
-                "name": "Hallway",
-                "avgTemperature": 76,
-                "avgHumidity": 54,
-                "overallMotion": False,
-                "accessories": [
-                    {
-                        "id": 0,
-                        "sensorType": "Thermostat",
-                        "excludeTemperature": False,
-                        "excludeMotion": False,
-                        "temperature": 75.828,
-                        "status": "Ok",
-                        "detectMotion": False,
-                    }
-                ],
-            },
-            {
-                "id": 1,
-                "name": "Office",
-                "avgTemperature": 76,
-                "avgHumidity": 52,
-                "overallMotion": True,
-                "accessories": [
-                    {
-                        "id": 1,
-                        "sensorType": "IndoorAirSensor",
-                        "excludeTemperature": False,
-                        "excludeMotion": False,
-                        "temperature": 76,
-                        "status": "Ok",
-                        "detectMotion": True,
-                    }
-                ],
-            },
-            {
-                "id": 2,
-                "name": "Master Bedroom",
-                "avgTemperature": 76,
-                "avgHumidity": 52,
-                "overallMotion": False,
-                "accessories": [
-                    {
-                        "id": 2,
-                        "sensorType": "IndoorAirSensor",
-                        "excludeTemperature": False,
-                        "excludeMotion": False,
-                        "temperature": 76,
-                        "status": "Ok",
-                        "detectMotion": True,
-                    }
-                ],
-            },
-        ],
-    },
-}
-
-RESPONSE_JSON_PRIORITY_CLASSIC: Final[dict] = {
-    "deviceId": "00A01AB1ABCD",
-    "status": "NoHold",
-    "currentPriority": {
-        "priorityType": "PickARoom",
-        "selectedRooms": [0],
-        "rooms": [
-            {
-                "id": 0,
-                "roomName": "Hallway",
-                "roomAvgTemp": 76,
-                "roomAvgHumidity": 54,
-                "overallMotion": False,
-                "accessories": [
-                    {
-                        "id": 0,
-                        "type": "Thermostat",
-                        "excludeTemp": False,
-                        "excludeMotion": False,
-                        "temperature": 75.828,
-                        "status": "Ok",
-                        "detectMotion": False,
-                    }
-                ],
-            },
-            {
-                "id": 1,
-                "roomName": "Office",
-                "roomAvgTemp": 76,
-                "roomAvgHumidity": 52,
-                "overallMotion": True,
-                "accessories": [
-                    {
-                        "id": 1,
-                        "type": "IndoorAirSensor",
-                        "excludeTemp": False,
-                        "excludeMotion": False,
-                        "temperature": 76,
-                        "status": "Ok",
-                        "detectMotion": True,
-                    }
-                ],
-            },
-        ],
-    },
-}
-
 RESPONSE_JSON_GROUP: Final[dict] = {
-    "deviceId": "LCC-00A01AB1ABCD",
+    "deviceId": "LCC-00005E005310",
     "groupId": 0,
     "rooms": [
         {

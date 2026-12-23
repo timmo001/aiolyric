@@ -15,9 +15,9 @@ All tasks live in `mise.toml` and run from the repository root. mise provides Py
 - **Lint**: `mise run lint` (Ruff and its format check)
 - **Type check**: `mise run typecheck`
 - **Format**: `mise run format`
-- **Test all**: `mise run test`
-- **Test single**: `mise run test tests/test_module.py::test_function`
-- **Build**: `mise run build`, which also checks the package for PyPI
+- **Test all**: `mise run test`, which fails under 95% coverage
+- **Test single**: `uv run --frozen pytest tests/test_module.py::test_function`, which skips coverage
+- **Build**: `mise run build`, which also checks the package's metadata with `twine check`. That doesn't prove PyPI will accept it
 
 `hk check --all` runs the Markdown, YAML and GitHub Actions lints, plus Ruff. After changing a dependency in `pyproject.toml`, run `uv lock` and commit `uv.lock` with it.
 
@@ -39,5 +39,7 @@ All tasks live in `mise.toml` and run from the repository root. mise provides Py
 ## Tests
 
 - pytest with plain asserts, no snapshots. `asyncio_mode` is `auto`.
-- `tests/conftest.py` mocks every API URL with aioresponses, and `tests/__init__.py` holds the fixture responses. Add a mock there for any new endpoint.
+- The `mock_api` fixture answers Resideo's URLs from a local server (aiointercept). Each test adds the answers it needs, with the address from `API_URL` in `tests/__init__.py`, not the library's `BASE_URL`. The test fails if a request had no answer or an answer was never used.
+- `tests/fixtures/` holds Honeywell's documented responses. Its `README.md` says where each came from and which values to replace when adding one.
+- Write expected values out rather than reading them back from the fixture.
 - For update methods, assert on the JSON actually sent (see `last_sent_json` in `tests/test_init.py`), not only that the call succeeds.

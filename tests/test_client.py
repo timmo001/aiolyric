@@ -1,146 +1,94 @@
-"""Test the lytic client module."""
+"""Test the Lyric client module."""
 
 from traceback import format_exception
-from unittest.mock import patch
+from typing import Any
 
-from aioresponses import aioresponses
+from aiohttp import ClientSession
+from aiointercept import aiointercept
 import pytest
 
 from aiolyric.client import LyricClient
-from aiolyric.const import BASE_URL
 from aiolyric.exceptions import LyricAuthenticationException, LyricException
 
+from . import API_URL
+from .conftest import ACCESS_TOKEN
 
-@pytest.mark.asyncio
-async def test_get(
-    mock_aioresponse: aioresponses,
+
+@pytest.mark.parametrize("method", ["get", "post", "put"])
+async def test_request_carries_the_token(
+    mock_api: aiointercept,
     lyric_client: LyricClient,
+    method: str,
 ) -> None:
-    """Test the get method."""
-    mock_aioresponse.get(
-        BASE_URL,
-        payload={"test": "test"},
-    )
-    response = await lyric_client.get(BASE_URL)
-    assert response.status == 200
-    assert await response.json() == {"test": "test"}
+    """Test every kind of request sends the token and the JSON content type."""
+    url = f"{API_URL}/devices?apikey=test"
+    mock_api.add(url, method.upper(), payload={})
+
+    await getattr(lyric_client, method)(url)
+
+    request = mock_api.last_request
+    assert request is not None
+    assert request.method == method.upper()
+    assert request.headers["Authorization"] == f"Bearer {ACCESS_TOKEN}"
+    assert request.headers["Content-Type"] == "application/json"
 
 
-@pytest.mark.asyncio
-async def test_post(
-    mock_aioresponse: aioresponses,
-    lyric_client: LyricClient,
-) -> None:
-    """Test the post method."""
-    mock_aioresponse.post(
-        BASE_URL,
-        payload={"test": "test"},
-    )
-    response = await lyric_client.post(BASE_URL)
-    assert response.status == 200
-    assert await response.json() == {"test": "test"}
+async def test_token_is_asked_for_on_every_request(mock_api: aiointercept) -> None:
+    """Test a refreshed token is used, as Home Assistant refreshes it in the getter."""
+    tokens = iter(["first", "second"])
+
+    class RefreshingClient(LyricClient):
+        """A client with a new token each time."""
+
+        async def async_get_access_token(self) -> str:
+            """Return the next token."""
+            return next(tokens)
+
+    url = f"{API_URL}/devices?apikey=test"
+    mock_api.get(url, payload={}, repeat=2)
+    async with ClientSession() as session:
+        client = RefreshingClient(session)
+        await client.get(url)
+        await client.get(url)
+
+    assert [
+        request.headers["Authorization"] for _, request in mock_api.ordered_requests
+    ] == ["Bearer first", "Bearer second"]
 
 
-@pytest.mark.asyncio
-async def test_request(
-    mock_aioresponse: aioresponses,
-    lyric_client: LyricClient,
-) -> None:
-    """Test the request method."""
-    mock_aioresponse.get(
-        BASE_URL,
-        payload={"test": "test"},
-    )
-    response = await lyric_client.request(
-        "GET",
-        BASE_URL,
-    )
-    assert response.status == 200
-    assert await response.json() == {"test": "test"}
-
-    mock_aioresponse.post(
-        BASE_URL,
-        payload={"test": "test"},
-    )
-    response = await lyric_client.request(
-        "POST",
-        BASE_URL,
-    )
-    assert response.status == 200
-    assert await response.json() == {"test": "test"}
-
-
-@pytest.mark.asyncio
-async def test_authentication_exception(
-    mock_aioresponse: aioresponses,
-    lyric_client: LyricClient,
-) -> None:
-    """Test the request method with an authentication error."""
-    mock_aioresponse.clear()
-    mock_aioresponse.get(
-        BASE_URL,
-        status=401,
-        payload={"test": "test"},
-    )
-    with pytest.raises(LyricAuthenticationException):
-        await lyric_client.request(
-            "GET",
-            BASE_URL,
-        )
-
-
-@pytest.mark.asyncio
-async def test_exception(
-    mock_aioresponse: aioresponses,
-    lyric_client: LyricClient,
-) -> None:
-    """Test the request method with an error."""
-    mock_aioresponse.clear()
-    mock_aioresponse.get(
-        BASE_URL,
-        status=500,
-        payload={"test": "test"},
-    )
-    with pytest.raises(LyricException):
-        await lyric_client.request(
-            "GET",
-            BASE_URL,
-        )
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("status", "exception"),
     [
+        (400, LyricException),
         (401, LyricAuthenticationException),
+        (403, LyricException),
         (500, LyricException),
     ],
 )
 @pytest.mark.parametrize(
     ("answer", "response"),
     [
-        ({"payload": {"code": "Server"}}, {"code": "Server"}),
+        (
+            {"payload": {"code": "GetPriorityFailed", "message": "Failed"}},
+            {"code": "GetPriorityFailed", "message": "Failed"},
+        ),
         ({"body": "<html></html>", "content_type": "text/html"}, None),
     ],
     ids=["json", "html"],
 )
 async def test_exception_without_secrets(
-    mock_aioresponse: aioresponses,
+    mock_api: aiointercept,
     lyric_client: LyricClient,
     status: int,
     exception: type[LyricException],
-    answer: dict,
-    response: dict | None,
+    answer: dict[str, Any],
+    response: dict[str, Any] | None,
 ) -> None:
-    """Test errors keep their shape and leave out the token and API key."""
-    url = f"{BASE_URL}/devices?apikey=secret-key&locationId=123456"
-    mock_aioresponse.get(url, status=status, **answer)
-    with (
-        patch.object(
-            lyric_client, "async_get_access_token", return_value="secret-token"
-        ),
-        pytest.raises(LyricException) as exc_info,
-    ):
+    """Test errors keep the shape Home Assistant reads, without the token or key."""
+    url = f"{API_URL}/devices?apikey=secret-key&locationId=123456"
+    mock_api.get(url, status=status, **answer)
+
+    with pytest.raises(LyricException) as exc_info:
         await lyric_client.request("GET", url)
 
     error = exc_info.value
@@ -149,12 +97,12 @@ async def test_exception_without_secrets(
         {
             "request": {
                 "method": "GET",
-                "url": f"{BASE_URL}/devices?apikey=REDACTED&locationId=123456",
+                "url": f"{API_URL}/devices?apikey=REDACTED&locationId=123456",
             },
             "response": response,
             "status": status,
         },
     )
     for text in (str(error), repr(error), "".join(format_exception(error))):
-        assert "secret-token" not in text
+        assert ACCESS_TOKEN not in text
         assert "secret-key" not in text

@@ -1,0 +1,76 @@
+{
+    "deviceId": "00005E005303",
+    "status": "TemporaryHold",
+    "currentPriority": {
+        "priorityType": "PickARoom",
+        "selectedRooms": [
+            2
+        ],
+        "rooms": [
+            {
+                "id": 0,
+                "roomName": "Living Room",
+                "roomAvgTemp": 72.945,
+                "roomAvgHumidity": 31,
+                "overallMotion": false,
+                "accessories": [
+                    {
+                        "id": 0,
+                        "type": "Thermostat",
+                        "excludeTemp": false,
+                        "excludeMotion": false,
+                        "temperature": 73.672
+                    }
+                ]
+            },
+            {
+                "id": 1,
+                "roomName": "Guest Bedroom",
+                "roomAvgTemp": 72.93,
+                "roomAvgHumidity": 29,
+                "overallMotion": true,
+                "accessories": [
+                    {
+                        "id": 1,
+                        "type": "IndoorAirSensor",
+                        "excludeTemp": false,
+                        "excludeMotion": false,
+                        "temperature": 72.93
+                    }
+                ]
+            },
+            {
+                "id": 2,
+                "roomName": "Master Bedroom",
+                "roomAvgTemp": 73.672,
+                "roomAvgHumidity": 28,
+                "overallMotion": false,
+                "accessories": [
+                    {
+                        "id": 2,
+                        "type": "IndoorAirSensor",
+                        "excludeTemp": false,
+                        "excludeMotion": true,
+                        "temperature": 73.672
+                    }
+                ]
+            },
+            {
+                "id": 3,
+                "roomName": "Family Room",
+                "roomAvgTemp": 73.008,
+                "roomAvgHumidity": 28,
+                "overallMotion": true,
+                "accessories": [
+                    {
+                        "id": 3,
+                        "type": "IndoorAirSensor",
+                        "excludeTemp": false,
+                        "excludeMotion": false,
+                        "temperature": 73.008
+                    }
+                ]
+            }
+        ]
+    }
+}

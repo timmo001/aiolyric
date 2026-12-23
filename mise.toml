@@ -1,5 +1,6 @@
-# The pinned tools and tasks for aiolyric. CI installs only Python and uv; the
-# rest are for the hk pre-push hook.
+# The pinned tools and tasks for aiolyric. The tasks need only Python and uv; the
+# rest are for the hk pre-push hook. The release build installs just those two.
+# Check still installs them all, because `mise run` adds whatever is missing.
 min_version = "2025.1.0"
 
 [tools]
@@ -25,20 +26,21 @@ run = [
 [tasks.lint]
 description = "Lint and check formatting with Ruff"
 run = [
-  "uv run --frozen ruff check .",
-  "uv run --frozen ruff format --check .",
+  "uv run --locked ruff check .",
+  "uv run --locked ruff format --check .",
 ]
 
 [tasks.typecheck]
 description = "Type check with mypy"
-run = "uv run --frozen mypy aiolyric"
+run = "uv run --locked mypy aiolyric"
 
 [tasks.test]
-description = "Run the tests"
-run = "uv run --frozen pytest"
+description = "Run all the tests, with the coverage floor"
+run = "uv run --locked pytest --cov=aiolyric --cov-branch --cov-report=term-missing"
 
+# Not --locked: a release sets the version first, which makes uv.lock stale
 [tasks.build]
-description = "Build the sdist and wheel into dist, and check them for PyPI"
+description = "Build the sdist and wheel into dist, and check their metadata"
 run = [
   "rm -rf dist",
   "uv build",
