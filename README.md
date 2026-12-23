@@ -56,8 +56,16 @@ asyncio.run(main())
 
 - The `get_` methods return nothing. They store what they read on `Lyric`, such
   as in `locations` and `rooms_dict`.
-- The `update_` methods send a change and don't update the stored device. Call
-  `get_locations` again to see it.
+- The `update_` methods send a change. `update_thermostat` also writes what it sent
+  into the device once Honeywell has accepted it. The others don't update what's
+  stored: read it again to see the change.
+- Honeywell wants the mode and both setpoints with every thermostat change, so
+  `update_thermostat` fills in what you leave out from the device. Changes to one
+  thermostat wait for each other, so the next one builds on the last. Send them
+  all through the same `Lyric`.
+- A read that began before a change was accepted keeps what the change sent. One
+  that began after it is stored as it is, so a change made on the thermostat
+  itself shows at the next read.
 - Anything that goes wrong between aiolyric and Honeywell raises
   `LyricException`: an answer other than 200, or one that isn't the JSON it
   should be. The access token and client ID are kept out of it.

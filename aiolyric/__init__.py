@@ -1,5 +1,7 @@
 """Lyric."""
 
+import asyncio
+from collections import defaultdict
 import logging
 from typing import Any
 
@@ -22,6 +24,13 @@ def _objects(json: Any) -> list[dict]:
     return json
 
 
+def _write_changeable_values(device: LyricDevice, data: dict[str, Any]) -> None:
+    """Write values into a device's JSON, keeping the ones that aren't given."""
+    values = device.attributes.get("changeableValues") or {}
+    values.update(data)
+    device.attributes["changeableValues"] = values
+
+
 class Lyric:
     """Handles authentication refresh tokens."""
 
@@ -42,6 +51,12 @@ class Lyric:
         self._priorities_dict: dict[str, LyricPriority] = {}
         self._rooms_dict: dict[str, dict[int, LyricRoom]] = {}
         self._groups_dict: dict[str, dict[int, LyricGroup]] = {}
+        self._thermostat_locks: defaultdict[str, asyncio.Lock] = defaultdict(
+            asyncio.Lock
+        )
+        # How many changes were accepted, and each device's last with its number
+        self._change_count = 0
+        self._last_changes: dict[str, tuple[int, dict[str, Any]]] = {}
 
     @property
     def client_id(self) -> str:
@@ -93,11 +108,14 @@ class Lyric:
             devices = [LyricDevice(self._client, device) for device in _objects(json)]
             return devices, {device.mac_id: device for device in devices}
 
-        self._devices, self._devices_dict = await _get_json(
+        began = self._change_count
+        devices, devices_dict = await _get_json(
             self._client,
             f"{BASE_URL}/devices?apikey={self.client_id}&locationId={location_id}",
             read,
         )
+        self._write_changes_since(began, devices)
+        self._devices, self._devices_dict = devices, devices_dict
 
     async def get_locations(self) -> None:
         """Get Locations."""
@@ -110,11 +128,16 @@ class Lyric:
                 _objects(location.attributes.get("devices"))
             return locations, {location.location_id: location for location in locations}
 
-        self._locations, self._locations_dict = await _get_json(
+        began = self._change_count
+        locations, locations_dict = await _get_json(
             self._client,
             f"{BASE_URL}/locations?apikey={self.client_id}",
             read,
         )
+        self._write_changes_since(
+            began, [device for location in locations for device in location.devices]
+        )
+        self._locations, self._locations_dict = locations, locations_dict
 
     async def get_thermostat_rooms(
         self,
@@ -175,53 +198,88 @@ class Lyric:
         """Update Theremostat."""
         self.logger.debug("Update Thermostat")
 
-        data: dict[str, str | float | bool | None] = {}
+        # Honeywell wants the mode and both setpoints every time, so a change fills
+        # in what it wasn't given. Wait for the one before, or it would undo it.
+        async with self._thermostat_locks[device.device_id]:
+            data: dict[str, str | float | bool | None] = {}
 
-        if mode is not None:
-            data["mode"] = mode
-        else:
-            data["mode"] = device.changeable_values.mode
-
-        if heat_setpoint is not None:
-            data["heatSetpoint"] = heat_setpoint
-        else:
-            data["heatSetpoint"] = device.changeable_values.heat_setpoint
-        if cool_setpoint is not None:
-            data["coolSetpoint"] = cool_setpoint
-        else:
-            data["coolSetpoint"] = device.changeable_values.cool_setpoint
-
-        # Only for TCC devices
-        if auto_changeover_active is not None:
-            data["autoChangeoverActive"] = auto_changeover_active
-        elif device.changeable_values.auto_changeover_active is not None:
-            data["autoChangeoverActive"] = (
-                device.changeable_values.auto_changeover_active
-            )
-
-        # Only for LCC devices
-        if thermostat_setpoint_status is not None:
-            data["thermostatSetpointStatus"] = thermostat_setpoint_status
-        elif device.changeable_values.thermostat_setpoint_status is not None:
-            if device.changeable_values.thermostat_setpoint_status == "NoHold":
-                data["thermostatSetpointStatus"] = "TemporaryHold"
+            if mode is not None:
+                data["mode"] = mode
             else:
-                data["thermostatSetpointStatus"] = (
-                    device.changeable_values.thermostat_setpoint_status
+                data["mode"] = device.changeable_values.mode
+
+            if heat_setpoint is not None:
+                data["heatSetpoint"] = heat_setpoint
+            else:
+                data["heatSetpoint"] = device.changeable_values.heat_setpoint
+            if cool_setpoint is not None:
+                data["coolSetpoint"] = cool_setpoint
+            else:
+                data["coolSetpoint"] = device.changeable_values.cool_setpoint
+
+            # Only for TCC devices
+            if auto_changeover_active is not None:
+                data["autoChangeoverActive"] = auto_changeover_active
+            elif device.changeable_values.auto_changeover_active is not None:
+                data["autoChangeoverActive"] = (
+                    device.changeable_values.auto_changeover_active
                 )
 
-        if data.get("thermostatSetpointStatus", "") == "HoldUntil":
-            if next_period_time is not None:
-                data["nextPeriodTime"] = next_period_time
-            else:
-                data["nextPeriodTime"] = device.changeable_values.next_period_time
+            # Only for LCC devices
+            if thermostat_setpoint_status is not None:
+                data["thermostatSetpointStatus"] = thermostat_setpoint_status
+            elif device.changeable_values.thermostat_setpoint_status is not None:
+                if device.changeable_values.thermostat_setpoint_status == "NoHold":
+                    data["thermostatSetpointStatus"] = "TemporaryHold"
+                else:
+                    data["thermostatSetpointStatus"] = (
+                        device.changeable_values.thermostat_setpoint_status
+                    )
 
-        self.logger.debug(data)
+            if data.get("thermostatSetpointStatus", "") == "HoldUntil":
+                if next_period_time is not None:
+                    data["nextPeriodTime"] = next_period_time
+                else:
+                    data["nextPeriodTime"] = device.changeable_values.next_period_time
 
-        return await self._client.post(
-            f"{BASE_URL}/devices/thermostats/{device.device_id}?apikey={self._client_id}&locationId={location.location_id}",
-            json=data,
-        )
+            self.logger.debug(data)
+
+            response = await self._client.post(
+                f"{BASE_URL}/devices/thermostats/{device.device_id}?apikey={self._client_id}&locationId={location.location_id}",
+                json=data,
+            )
+            self._store_changeable_values(device, data)
+            return response
+
+    def _store_changeable_values(
+        self, device: LyricDevice, data: dict[str, str | float | bool | None]
+    ) -> None:
+        """Write what Honeywell accepted into a device, for the next change.
+
+        A refresh can have replaced the stored answer since the caller took the
+        device from it, so write it into the device stored now as well.
+        """
+        _write_changeable_values(device, data)
+        if not device.device_id:
+            return
+        stored = [item for location in self._locations for item in location.devices]
+        for item in (*stored, *self._devices):
+            if item.device_id == device.device_id:
+                _write_changeable_values(item, data)
+        self._change_count += 1
+        self._last_changes[device.device_id] = (self._change_count, data)
+
+    def _write_changes_since(self, began: int, devices: list[LyricDevice]) -> None:
+        """Write changes accepted since a read began into the devices it returned.
+
+        The read may hold the values from before them. One that began after a
+        change is newer than it, so it's left as it is.
+        """
+        for device_id, (number, data) in self._last_changes.items():
+            if number > began:
+                for device in devices:
+                    if device.device_id == device_id:
+                        _write_changeable_values(device, data)
 
     async def update_fan(
         self,

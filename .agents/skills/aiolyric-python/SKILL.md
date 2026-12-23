@@ -39,6 +39,13 @@ All tasks live in `mise.toml` and run from the repository root. mise provides Py
 - Never put the access token or API key in an error. Build `args[0]` with `_error_details` in `aiolyric/client.py`, and raise outside the `except` block: aiohttp's errors hold the whole address, and would show as this one's context. Secrets under 8 characters are only hidden where they're named `apikey`, so they don't spoil other words.
 - Read JSON with `_get_json` in `aiolyric/client.py`, passing a function that turns it into models. It only calls `client.get`, as Home Assistant's tests have clients with nothing else. The function raises `TypeError` for the wrong shape (see `_objects` in `aiolyric/__init__.py`), so store nothing until `_get_json` returns. Don't parse the answers to updates: they may be empty.
 
+## Changes
+
+- Honeywell wants the mode and both setpoints with every thermostat change, so `update_thermostat` fills in what it wasn't given. Do that inside the device's lock, so it reads what the change before it stored. An update that fills nothing in needs no lock.
+- Home Assistant makes a new `LyricDevice` over the stored answer for each call, and a refresh can replace that answer in the middle of a change. After a 200, write what was sent into the JSON of the device handed in and of the one stored now, not onto the object.
+- A read can begin before a change and end after it, with the values from before. A `get_` method that stores devices takes `_change_count` before it asks, and calls `_write_changes_since` before it stores the answer. Leave a read that began after the change as it is: it's newer.
+- Only match devices by a `device_id` that's set. Two without one aren't the same device.
+
 ## API responses
 
 - Check field names and casing against Resideo's docs at <https://developer.honeywellhome.com/lyric/apis>. Live responses sometimes differ from the docs (for example `Enabled` and `Day`), so read the documented key first and fall back to the observed one rather than replacing it.
@@ -51,4 +58,4 @@ All tasks live in `mise.toml` and run from the repository root. mise provides Py
 - `tests/fixtures/` holds Honeywell's documented responses. Its `README.md` says where each came from and which values to replace when adding one.
 - `broken_api` in `tests/test_init.py` stops in the middle of an answer, which aiointercept can't. Shorten `REQUEST_TIMEOUT` when a test waits for it, and check errors with `assert_no_secrets`.
 - Write expected values out rather than reading them back from the fixture.
-- For update methods, assert on the JSON actually sent (see `last_sent_json` in `tests/test_init.py`), not only that the call succeeds.
+- For update methods, assert on the JSON actually sent (see `last_sent_json` in `tests/test_init.py`), not only that the call succeeds. `Thermostat` there keeps what several changes sent, and holds an answer back until the test says so. `Read` does the same for a read.

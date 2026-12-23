@@ -7,7 +7,7 @@ from functools import partial
 from typing import Any
 
 from aiohttp import ClientError, ClientSession
-from aiointercept import aiointercept
+from aiointercept import CallbackResult, aiointercept
 import pytest
 
 from aiolyric import Lyric
@@ -264,7 +264,7 @@ async def update(lyric: Lyric, client: LyricClient, name: str) -> Any:
     return await UPDATES[name][0](
         lyric,
         LyricLocation(client, deepcopy(RESPONSE_JSON_LOCATION)),
-        LyricDevice(client, RESPONSE_JSON_DEVICE),
+        LyricDevice(client, deepcopy(RESPONSE_JSON_DEVICE)),
     )
 
 
@@ -777,6 +777,397 @@ async def test_update_thermostat_payload(
     )
 
     assert await last_sent_json(mock_api) == expected
+
+
+class Thermostat:
+    """Honeywell's end of thermostat changes: what each sent, and when to answer."""
+
+    def __init__(self, mock_api: aiointercept, url: str, changes: int = 1) -> None:
+        """Expect a number of changes, and answer each at once."""
+        self.sent: list[dict[str, Any]] = []
+        self.arrived = asyncio.Event()
+        self.answer = asyncio.Event()
+        self.answer.set()
+        self.first_status = 200
+        mock_api.post(url, callback=self._answer, repeat=changes)
+
+    async def _answer(self, url: Any, *, json: Any, **kwargs: Any) -> CallbackResult:
+        self.sent.append(json)
+        status = self.first_status if len(self.sent) == 1 else 200
+        self.arrived.set()
+        await self.answer.wait()
+        return CallbackResult(status=status, payload={})
+
+
+class Read:
+    """Honeywell's end of a read of these devices, and when to answer."""
+
+    def __init__(self, mock_api: aiointercept, kind: str, *devices: dict) -> None:
+        """Expect one read of locations or devices, and answer it at once."""
+        self.arrived = asyncio.Event()
+        self.answer = asyncio.Event()
+        self.answer.set()
+        self._kind = kind
+        self._payload: list[dict] = deepcopy(list(devices))
+        url = f"{API_URL}/devices?apikey=test&locationId=123456"
+        if kind == "locations":
+            self._payload = [RESPONSE_JSON_LOCATION | {"devices": self._payload}]
+            url = f"{API_URL}/locations?apikey=test"
+        mock_api.get(url, callback=self._answer)
+
+    async def _answer(self, url: Any, **kwargs: Any) -> CallbackResult:
+        self.arrived.set()
+        await self.answer.wait()
+        return CallbackResult(payload=self._payload)
+
+    async def run(self, lyric: Lyric) -> list[LyricDevice]:
+        """Read, and return the devices stored."""
+        if self._kind == "locations":
+            await lyric.get_locations()
+            return lyric.locations[0].devices
+        await lyric.get_devices(123456)
+        return lyric.devices
+
+
+def sent(**changed: Any) -> dict[str, Any]:
+    """Return what a change sends for the device in the fixture."""
+    return {
+        "mode": "Heat",
+        "heatSetpoint": 15,
+        "coolSetpoint": 28,
+        "autoChangeoverActive": False,
+        "thermostatSetpointStatus": "TemporaryHold",
+    } | changed
+
+
+@pytest.mark.parametrize("copies", [1, 2], ids=["one_device", "two_over_one_answer"])
+async def test_changes_started_together(
+    mock_api: aiointercept, lyric_client: LyricClient, copies: int
+) -> None:
+    """Test the second change builds on the first instead of undoing it.
+
+    Home Assistant makes a new LyricDevice over the stored answer for each.
+    """
+    thermostat = Thermostat(mock_api, THERMOSTAT_URL, changes=2)
+    lyric = Lyric(lyric_client, "test")
+    location = LyricLocation(lyric_client, RESPONSE_JSON_LOCATION)
+    device_json = deepcopy(RESPONSE_JSON_DEVICE)
+    devices = [LyricDevice(lyric_client, device_json) for _ in range(copies)]
+
+    await asyncio.gather(
+        lyric.update_thermostat(location, devices[0], mode="Cool"),
+        lyric.update_thermostat(location, devices[-1], cool_setpoint=24),
+    )
+
+    assert thermostat.sent == [sent(mode="Cool"), sent(mode="Cool", coolSetpoint=24)]
+
+
+@pytest.mark.parametrize("read", ["locations", "devices"])
+async def test_change_after_a_refresh_during_another(
+    mock_api: aiointercept, lyric_client: LyricClient, read: str
+) -> None:
+    """Test a refresh from before the first change doesn't undo it."""
+    thermostat = Thermostat(mock_api, THERMOSTAT_URL, changes=2)
+    thermostat.answer.clear()
+    lyric = Lyric(lyric_client, "test")
+    location = LyricLocation(lyric_client, RESPONSE_JSON_LOCATION)
+    other = RESPONSE_JSON_DEVICE | {"deviceID": "LCC-00005E005399", "macID": "other"}
+
+    first = asyncio.create_task(
+        lyric.update_thermostat(
+            location,
+            LyricDevice(lyric_client, deepcopy(RESPONSE_JSON_DEVICE)),
+            mode="Cool",
+        )
+    )
+    await thermostat.arrived.wait()
+    devices = await Read(mock_api, read, RESPONSE_JSON_DEVICE, other).run(lyric)
+    second = asyncio.create_task(
+        lyric.update_thermostat(location, devices[0], cool_setpoint=24)
+    )
+    await asyncio.sleep(0)
+    thermostat.answer.set()
+    await asyncio.gather(first, second)
+
+    assert thermostat.sent == [sent(mode="Cool"), sent(mode="Cool", coolSetpoint=24)]
+    assert devices[1].changeable_values.mode == "Heat"
+    assert devices[1].changeable_values.cool_setpoint == 28
+
+
+@pytest.mark.parametrize("kind", ["locations", "devices"])
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        ([{"mode": "Cool"}], [sent(mode="Cool"), sent(mode="Cool", heatSetpoint=17)]),
+        (
+            [{"mode": "Cool", "cool_setpoint": 22}, {"mode": "Off"}],
+            [
+                sent(mode="Cool", coolSetpoint=22),
+                sent(mode="Off", coolSetpoint=22),
+                sent(mode="Off", coolSetpoint=22, heatSetpoint=17),
+            ],
+        ),
+    ],
+    ids=["one_change", "two_changes"],
+)
+async def test_changes_during_a_read(
+    mock_api: aiointercept,
+    lyric_client: LyricClient,
+    kind: str,
+    changes: list[dict[str, Any]],
+    expected: list[dict[str, Any]],
+) -> None:
+    """Test a read that began before a change doesn't undo it, and the last one counts.
+
+    Another thermostat keeps what the read said.
+    """
+    thermostat = Thermostat(mock_api, THERMOSTAT_URL, changes=len(changes) + 1)
+    other_id = "LCC-00005E005399"
+    other = Thermostat(mock_api, THERMOSTAT_URL.replace("LCC-00005E005310", other_id))
+    lyric = Lyric(lyric_client, "test")
+    location = LyricLocation(lyric_client, RESPONSE_JSON_LOCATION)
+    device = LyricDevice(lyric_client, deepcopy(RESPONSE_JSON_DEVICE))
+    read = Read(
+        mock_api,
+        kind,
+        RESPONSE_JSON_DEVICE,
+        RESPONSE_JSON_DEVICE | {"deviceID": other_id},
+    )
+    read.answer.clear()
+
+    reading = asyncio.create_task(read.run(lyric))
+    await read.arrived.wait()
+    for change in changes:
+        await lyric.update_thermostat(location, device, **change)
+    read.answer.set()
+    devices = await reading
+    await lyric.update_thermostat(location, devices[0], heat_setpoint=17)
+    await lyric.update_thermostat(location, devices[1], heat_setpoint=17)
+
+    assert thermostat.sent == expected
+    assert other.sent == [sent(heatSetpoint=17)]
+
+
+async def test_two_thermostats_changed_during_two_reads(
+    mock_api: aiointercept, lyric_client: LyricClient
+) -> None:
+    """Test each read keeps the changes to both thermostats."""
+    ids = ["LCC-00005E005310", "LCC-00005E005399"]
+    thermostats = [
+        Thermostat(mock_api, THERMOSTAT_URL.replace(ids[0], device_id), changes=2)
+        for device_id in ids
+    ]
+    lyric = Lyric(lyric_client, "test")
+    location = LyricLocation(lyric_client, RESPONSE_JSON_LOCATION)
+    devices = [RESPONSE_JSON_DEVICE | {"deviceID": device_id} for device_id in ids]
+    reads = [Read(mock_api, kind, *devices) for kind in ("locations", "devices")]
+    for read in reads:
+        read.answer.clear()
+
+    reading = [asyncio.create_task(read.run(lyric)) for read in reads]
+    for read in reads:
+        await read.arrived.wait()
+    for device in devices:
+        await lyric.update_thermostat(
+            location, LyricDevice(lyric_client, deepcopy(device)), mode="Cool"
+        )
+    for read, task in zip(reads, reading, strict=True):
+        read.answer.set()
+        await task
+    # Each from another read, as a change is written into both
+    for device in (lyric.locations[0].devices[0], lyric.devices[1]):
+        await lyric.update_thermostat(location, device, heat_setpoint=17)
+
+    for thermostat in thermostats:
+        assert thermostat.sent == [
+            sent(mode="Cool"),
+            sent(mode="Cool", heatSetpoint=17),
+        ]
+
+
+@pytest.mark.parametrize("kind", ["locations", "devices"])
+async def test_read_after_a_change_wins(
+    mock_api: aiointercept, lyric_client: LyricClient, kind: str
+) -> None:
+    """Test a read that began after a change is taken as it is.
+
+    Someone may have changed the thermostat itself since.
+    """
+    thermostat = Thermostat(mock_api, THERMOSTAT_URL, changes=2)
+    lyric = Lyric(lyric_client, "test")
+    location = LyricLocation(lyric_client, RESPONSE_JSON_LOCATION)
+    device = LyricDevice(lyric_client, deepcopy(RESPONSE_JSON_DEVICE))
+    on_the_wall = deepcopy(RESPONSE_JSON_DEVICE)
+    on_the_wall["changeableValues"] |= {"mode": "Off", "coolSetpoint": 26}
+
+    await lyric.update_thermostat(location, device, mode="Cool", cool_setpoint=24)
+    devices = await Read(mock_api, kind, on_the_wall).run(lyric)
+    await lyric.update_thermostat(location, devices[0], heat_setpoint=17)
+
+    assert thermostat.sent == [
+        sent(mode="Cool", coolSetpoint=24),
+        sent(mode="Off", coolSetpoint=26, heatSetpoint=17),
+    ]
+
+
+@pytest.mark.parametrize("device_id", [None, ""])
+async def test_change_to_a_device_without_an_id(
+    mock_api: aiointercept, lyric_client: LyricClient, device_id: str | None
+) -> None:
+    """Test it's stored on that device, and never on another one without an ID."""
+    url = THERMOSTAT_URL.replace("LCC-00005E005310", str(device_id))
+    thermostat = Thermostat(mock_api, url, changes=4)
+    lyric = Lyric(lyric_client, "test")
+    location = LyricLocation(lyric_client, RESPONSE_JSON_LOCATION)
+    without_id = RESPONSE_JSON_DEVICE | {"deviceID": device_id}
+    device = LyricDevice(lyric_client, deepcopy(without_id))
+    (before,) = await Read(mock_api, "locations", without_id).run(lyric)
+    read = Read(mock_api, "devices", without_id)
+    read.answer.clear()
+
+    reading = asyncio.create_task(read.run(lyric))
+    await read.arrived.wait()
+    await lyric.update_thermostat(location, device, mode="Cool")
+    read.answer.set()
+    (during,) = await reading
+    for item in (device, before, during):
+        await lyric.update_thermostat(location, item, cool_setpoint=24)
+
+    assert thermostat.sent == [
+        sent(mode="Cool"),
+        sent(mode="Cool", coolSetpoint=24),
+        sent(coolSetpoint=24),
+        sent(coolSetpoint=24),
+    ]
+
+
+@pytest.mark.parametrize("failure", ["error", "timeout", "cancelled"])
+async def test_change_after_one_that_failed(
+    mock_api: aiointercept,
+    lyric_client: LyricClient,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+) -> None:
+    """Test the next change goes through, with the values from before the failure."""
+    thermostat = Thermostat(mock_api, THERMOSTAT_URL, changes=2)
+    thermostat.answer.clear()
+    if failure == "error":
+        thermostat.first_status = 500
+    if failure == "timeout":
+        monkeypatch.setattr("aiolyric.client.REQUEST_TIMEOUT", 0.2)
+    lyric = Lyric(lyric_client, "test")
+    location = LyricLocation(lyric_client, RESPONSE_JSON_LOCATION)
+    device = LyricDevice(lyric_client, deepcopy(RESPONSE_JSON_DEVICE))
+    before = deepcopy(device.attributes)
+
+    first = asyncio.create_task(lyric.update_thermostat(location, device, mode="Cool"))
+    second = asyncio.create_task(
+        lyric.update_thermostat(location, device, cool_setpoint=24)
+    )
+    # Look at the device as soon as the first is over, before the second is
+    after: list[dict[str, Any]] = []
+    first.add_done_callback(lambda _: after.append(deepcopy(device.attributes)))
+    await thermostat.arrived.wait()
+    monkeypatch.undo()
+    if failure == "error":
+        thermostat.answer.set()
+    if failure == "cancelled":
+        first.cancel()
+    with pytest.raises(
+        asyncio.CancelledError if failure == "cancelled" else LyricException
+    ):
+        await first
+    thermostat.answer.set()
+    await second
+
+    assert after == [before]
+    assert thermostat.sent == [sent(mode="Cool"), sent(coolSetpoint=24)]
+
+
+async def test_two_thermostats_at_once(
+    mock_api: aiointercept, lyric_client: LyricClient
+) -> None:
+    """Test a change doesn't wait for one to another thermostat."""
+    slow = Thermostat(mock_api, THERMOSTAT_URL)
+    slow.answer.clear()
+    url = THERMOSTAT_URL.replace("LCC-00005E005310", "LCC-00005E005399")
+    other = Thermostat(mock_api, url)
+    lyric = Lyric(lyric_client, "test")
+    location = LyricLocation(lyric_client, RESPONSE_JSON_LOCATION)
+
+    first = asyncio.create_task(
+        lyric.update_thermostat(
+            location,
+            LyricDevice(lyric_client, deepcopy(RESPONSE_JSON_DEVICE)),
+            mode="Cool",
+        )
+    )
+    await slow.arrived.wait()
+    async with asyncio.timeout(2):
+        await lyric.update_thermostat(
+            location,
+            LyricDevice(
+                lyric_client,
+                deepcopy(RESPONSE_JSON_DEVICE) | {"deviceID": "LCC-00005E005399"},
+            ),
+            cool_setpoint=24,
+        )
+    assert not first.done()
+    slow.answer.set()
+    await first
+
+    assert slow.sent == [sent(mode="Cool")]
+    assert other.sent == [sent(coolSetpoint=24)]
+
+
+async def test_accepted_change_is_stored(
+    mock_api: aiointercept, lyric_client: LyricClient
+) -> None:
+    """Test the device has what was sent after a 200, and keeps everything else."""
+    mock_api.post(THERMOSTAT_URL, payload={})
+    device = LyricDevice(lyric_client, deepcopy(RESPONSE_JSON_DEVICE))
+    expected = deepcopy(RESPONSE_JSON_DEVICE)
+    expected["changeableValues"] |= {
+        "mode": "Cool",
+        "coolSetpoint": 24,
+        "thermostatSetpointStatus": "HoldUntil",
+        "nextPeriodTime": "22:00:00",
+    }
+    values = device.changeable_values
+
+    await Lyric(lyric_client, "test").update_thermostat(
+        LyricLocation(lyric_client, RESPONSE_JSON_LOCATION),
+        device,
+        mode="Cool",
+        cool_setpoint=24,
+        thermostat_setpoint_status="HoldUntil",
+        next_period_time="22:00:00",
+    )
+
+    assert device.attributes == expected
+    assert values.mode == "Cool"
+
+
+@pytest.mark.parametrize("stored", [{}, {"changeableValues": None}])
+async def test_accepted_change_is_stored_without_values(
+    mock_api: aiointercept, lyric_client: LyricClient, stored: dict[str, Any]
+) -> None:
+    """Test a stored device that reported no values has what was sent after a 200."""
+    mock_api.get(
+        f"{API_URL}/devices?apikey=test&locationId=123456",
+        payload=[{"deviceID": "LCC-00005E005310"} | stored],
+    )
+    mock_api.post(THERMOSTAT_URL, payload={})
+    lyric = Lyric(lyric_client, "test")
+    await lyric.get_devices(123456)
+
+    await lyric.update_thermostat(
+        LyricLocation(lyric_client, RESPONSE_JSON_LOCATION),
+        LyricDevice(lyric_client, deepcopy(RESPONSE_JSON_DEVICE)),
+        mode="Cool",
+    )
+
+    assert lyric.devices[0].attributes["changeableValues"] == sent(mode="Cool")
 
 
 @pytest.mark.parametrize(
