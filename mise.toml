@@ -10,7 +10,7 @@ uv = "0.13.11"
 hk = "2.18.0"
 pkl = "0.33.2"
 # The linters the hook runs, matching CI
-arbitre = "3.0.0"
+arbitre = "v3.1.0"
 "npm:markdownlint-cli2" = "0.25.0"
 "pipx:yamllint" = "1.38.0"
 
