@@ -3,8 +3,9 @@
 from abc import abstractmethod
 import asyncio
 import logging
+import re
 
-from aiohttp import ClientResponse, ClientSession
+from aiohttp import ClientError, ClientResponse, ClientSession
 
 from .exceptions import LyricAuthenticationException, LyricException
 
@@ -79,28 +80,26 @@ class LyricClient:
                 **kwargs,
             )
         if response.status != 200:
-            if response.status == 401:
-                raise LyricAuthenticationException(
-                    {
-                        "request": {
-                            "method": method,
-                            "url": url,
-                            "headers": headers,
-                            **kwargs,
-                        },
-                        "response": await response.json(),
-                        "status": response.status,
-                    }
-                )
-            raise LyricException(
+            try:
+                body = await response.json()
+            except ClientError, ValueError:
+                body = None
+
+            # Raise outside the except block: aiohttp's error has the API key in
+            # its text, and would show in the traceback as this one's context.
+            exception = (
+                LyricAuthenticationException
+                if response.status == 401
+                else LyricException
+            )
+            raise exception(
                 {
                     "request": {
                         "method": method,
-                        "url": url,
-                        "headers": headers,
+                        "url": re.sub(r"(?<=[?&]apikey=)[^&#]*", "REDACTED", url),
                         **kwargs,
                     },
-                    "response": await response.json(),
+                    "response": body,
                     "status": response.status,
                 }
             )
