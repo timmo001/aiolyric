@@ -187,4 +187,4 @@ class LyricGroup(LyricBaseObject):
     @property
     def rooms(self):
         """Get the rooms in the group."""
-        return [LyricGroupRoom(x) for x in self.attributes.get("rooms", [])]
+        return [LyricGroupRoom(x) for x in self.attributes.get("rooms") or []]

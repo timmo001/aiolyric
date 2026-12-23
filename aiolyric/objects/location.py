@@ -246,7 +246,7 @@ class LyricLocation(LyricBaseClient):
     def devices(self) -> list[LyricDevice]:
         """The devices associated with the location."""
         devices = []
-        for x in self.attributes.get("devices", []):
+        for x in self.attributes.get("devices") or []:
             x["locationID"] = self.location_id
             devices.append(LyricDevice(self.client, x))
         return devices

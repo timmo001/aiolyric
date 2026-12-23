@@ -107,7 +107,7 @@ class CurrentPriority(LyricBaseObject):
     @property
     def rooms(self):
         """Get the list of rooms for the priority."""
-        return [LyricRoom(x) for x in self.attributes.get("rooms", [])]
+        return [LyricRoom(x) for x in self.attributes.get("rooms") or []]
 
 
 class LyricPriority(LyricBaseObject):
