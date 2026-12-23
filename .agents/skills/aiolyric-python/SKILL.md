@@ -31,6 +31,14 @@ All tasks live in `mise.toml` and run from the repository root. mise provides Py
 - **Error handling**: Use specific exceptions, avoid bare except clauses
 - **Docstrings**: Google-style, present tense
 
+## Errors
+
+- Everything that goes wrong between aiolyric and Honeywell is a `LyricException`. Only a 401 is a `LyricAuthenticationException`, and `LyricConnectionError` means there was no answer, or only part of a 200 to a GET. Errors from `async_get_access_token` pass through untouched, because Home Assistant reads their type.
+- Once Honeywell has given a status, that status counts, even if the rest of the answer never comes: a 401 must stay an authentication error, and a 200 to a POST or PUT is returned without reading its body.
+- `args` holds one dict with `request`, `response` and `status`, which Home Assistant reads as `args[0]`. `status`, `code` and `response` on the exception read from it. `reason` is an attribute, not an argument: it says why when the status doesn't. `str()` is one short sentence, because Home Assistant shows it on the integration's card and in its log.
+- Never put the access token or API key in an error. Build `args[0]` with `_error_details` in `aiolyric/client.py`, and raise outside the `except` block: aiohttp's errors hold the whole address, and would show as this one's context. Secrets under 8 characters are only hidden where they're named `apikey`, so they don't spoil other words.
+- Read JSON with `_get_json` in `aiolyric/client.py`, passing a function that turns it into models. It only calls `client.get`, as Home Assistant's tests have clients with nothing else. The function raises `TypeError` for the wrong shape (see `_objects` in `aiolyric/__init__.py`), so store nothing until `_get_json` returns. Don't parse the answers to updates: they may be empty.
+
 ## API responses
 
 - Check field names and casing against Resideo's docs at <https://developer.honeywellhome.com/lyric/apis>. Live responses sometimes differ from the docs (for example `Enabled` and `Day`), so read the documented key first and fall back to the observed one rather than replacing it.
@@ -41,5 +49,6 @@ All tasks live in `mise.toml` and run from the repository root. mise provides Py
 - pytest with plain asserts, no snapshots. `asyncio_mode` is `auto`.
 - The `mock_api` fixture answers Resideo's URLs from a local server (aiointercept). Each test adds the answers it needs, with the address from `API_URL` in `tests/__init__.py`, not the library's `BASE_URL`. The test fails if a request had no answer or an answer was never used.
 - `tests/fixtures/` holds Honeywell's documented responses. Its `README.md` says where each came from and which values to replace when adding one.
+- `broken_api` in `tests/test_init.py` stops in the middle of an answer, which aiointercept can't. Shorten `REQUEST_TIMEOUT` when a test waits for it, and check errors with `assert_no_secrets`.
 - Write expected values out rather than reading them back from the fixture.
 - For update methods, assert on the JSON actually sent (see `last_sent_json` in `tests/test_init.py`), not only that the call succeeds.

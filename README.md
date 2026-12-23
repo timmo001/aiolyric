@@ -58,12 +58,32 @@ asyncio.run(main())
   as in `locations` and `rooms_dict`.
 - The `update_` methods send a change and don't update the stored device. Call
   `get_locations` again to see it.
-- An answer other than 200 raises `LyricException`, or
-  `LyricAuthenticationException` for a 401. The access token and client ID are
-  kept out of both. Catch them by name: they derive from `BaseException`, so
-  `except Exception` misses them.
-- Timeouts and connection errors come through as `TimeoutError` and aiohttp's
-  own errors.
+- Anything that goes wrong between aiolyric and Honeywell raises
+  `LyricException`: an answer other than 200, or one that isn't the JSON it
+  should be. The access token and client ID are kept out of it.
+- Two kinds have their own class, both a `LyricException` too:
+  `LyricAuthenticationException` for a 401, and `LyricConnectionError` for a
+  timeout or a lost connection. Honeywell has 20 seconds to answer, and to send
+  everything when you read.
+- A change Honeywell accepts with a 200 has worked, even if the rest of its
+  answer never comes. The `update_` methods don't wait for it.
+- Errors your own `async_get_access_token` raises come out as they are.
+
+```python
+from aiolyric.exceptions import LyricConnectionError, LyricException
+
+try:
+    await lyric.get_locations()
+except LyricConnectionError:
+    print("Couldn't reach Honeywell")
+except LyricException as err:
+    print(err)  # Honeywell answered with status 400 (GetPriorityFailed: ...)
+```
+
+`status` is the HTTP status, `response` the JSON object Honeywell answered with
+and `code` the code in it. `reason` says what went wrong when the status
+doesn't: the kind of connection error, or what's wrong with a 200. Each is `None`
+when there isn't one.
 
 ## Releases
 
