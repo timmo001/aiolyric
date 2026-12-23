@@ -17,7 +17,8 @@ uses it.
 
 - Changes go straight to `master` once the user has reviewed them, with a short
   imperative commit subject. Don't commit or push before that review.
-- Renovate opens pull requests for dependency updates.
+- Renovate opens pull requests for dependency updates, and merges them once the
+  required checks pass.
 - Pushing doesn't release anything. A published GitHub release does.
 - `tooling.yml` records the Home Assistant Core release aiolyric was last
   reviewed against. Set `reviewed` once a newer one has been reviewed.

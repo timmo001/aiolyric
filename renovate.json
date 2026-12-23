@@ -1,6 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["github>timmo001/renovate-config"],
+  "automerge": true,
   "customDatasources": {
     "home-assistant-python": {
       "defaultRegistryUrlTemplate": "https://raw.githubusercontent.com/home-assistant/core/master/pyproject.toml",
