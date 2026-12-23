@@ -1,15 +1,25 @@
 """Lyric."""
 
 import logging
+from typing import Any
 
 from aiohttp import ClientResponse
 
-from .client import LyricClient
+from .client import LyricClient, _get_json
 from .const import BASE_URL
 from .objects.device import LyricDevice
 from .objects.group import LyricGroup
 from .objects.location import LyricLocation
 from .objects.priority import LyricPriority, LyricRoom
+
+
+def _objects(json: Any) -> list[dict]:
+    """Return a list of objects from an answer, where null means an empty one."""
+    if json is None:
+        return []
+    if not isinstance(json, list) or not all(isinstance(item, dict) for item in json):
+        raise TypeError("Not a list of objects")
+    return json
 
 
 class Lyric:
@@ -78,29 +88,33 @@ class Lyric:
         location_id: int,
     ) -> None:
         """Get Devices."""
-        response: ClientResponse = await self._client.get(
-            f"{BASE_URL}/devices?apikey={self.client_id}&locationId={location_id}"
+
+        def read(json: Any) -> tuple[list[LyricDevice], dict]:
+            devices = [LyricDevice(self._client, device) for device in _objects(json)]
+            return devices, {device.mac_id: device for device in devices}
+
+        self._devices, self._devices_dict = await _get_json(
+            self._client,
+            f"{BASE_URL}/devices?apikey={self.client_id}&locationId={location_id}",
+            read,
         )
-        json = await response.json()
-        self.logger.debug(json)
-        self._devices = [LyricDevice(self._client, device) for device in json or []]
-        self._devices_dict = {}
-        for device in self._devices:
-            self._devices_dict[device.mac_id] = device
 
     async def get_locations(self) -> None:
         """Get Locations."""
-        response: ClientResponse = await self._client.get(
-            f"{BASE_URL}/locations?apikey={self.client_id}"
+
+        def read(json: Any) -> tuple[list[LyricLocation], dict]:
+            locations = [
+                LyricLocation(self._client, location) for location in _objects(json)
+            ]
+            for location in locations:
+                _objects(location.attributes.get("devices"))
+            return locations, {location.location_id: location for location in locations}
+
+        self._locations, self._locations_dict = await _get_json(
+            self._client,
+            f"{BASE_URL}/locations?apikey={self.client_id}",
+            read,
         )
-        json = await response.json()
-        self.logger.debug(json)
-        self._locations = [
-            LyricLocation(self._client, location) for location in json or []
-        ]
-        self._locations_dict = {}
-        for location in self._locations:
-            self._locations_dict[location.location_id] = location
 
     async def get_thermostat_rooms(
         self,
@@ -108,22 +122,24 @@ class Lyric:
         device_id: str,
     ) -> None:
         """Get Priority, which contains accessory information."""
-        response: ClientResponse = await self._client.get(
-            f"{BASE_URL}/devices/thermostats/{device_id}/priority?apikey={self.client_id}&locationId={location_id}"
+
+        def read(json: Any) -> tuple[str, LyricPriority, dict[int, LyricRoom]]:
+            priority = LyricPriority(json)
+            # Rooms contain motion, temp, and humidity averages for all accessories in a room
+            rooms = [
+                LyricRoom(room)
+                for room in _objects(priority.current_priority.attributes.get("rooms"))
+            ]
+            # device id in the priority payload refers to the mac address of the device
+            return priority.device_id, priority, {room.id: room for room in rooms}
+
+        mac_id, priority, rooms = await _get_json(
+            self._client,
+            f"{BASE_URL}/devices/thermostats/{device_id}/priority?apikey={self.client_id}&locationId={location_id}",
+            read,
         )
-        json = await response.json()
-        self.logger.debug(json)
-
-        priority = LyricPriority(json)
-
-        # device id in the priority payload refers to the mac address of the device
-        mac_id = priority.device_id
         self._priorities_dict[mac_id] = priority
-        self._rooms_dict[mac_id] = {}
-
-        # add each room to the room dictionary. Rooms contain motion, temp, and humidity averages for all accessories in a room
-        for room in priority.current_priority.rooms:
-            self._rooms_dict[mac_id][room.id] = room
+        self._rooms_dict[mac_id] = rooms
 
     async def get_group_rooms(
         self,
@@ -132,13 +148,18 @@ class Lyric:
         group_id: int,
     ) -> None:
         """Get the rooms in a group, with each room's accessories."""
-        response: ClientResponse = await self._client.get(
-            f"{BASE_URL}/devices/thermostats/{device_id}/group/{group_id}/rooms?apikey={self.client_id}&locationId={location_id}"
-        )
-        json = await response.json()
-        self.logger.debug(json)
 
-        self._groups_dict.setdefault(device_id, {})[group_id] = LyricGroup(json)
+        def read(json: Any) -> LyricGroup:
+            group = LyricGroup(json)
+            _objects(group.attributes.get("rooms"))
+            return group
+
+        group = await _get_json(
+            self._client,
+            f"{BASE_URL}/devices/thermostats/{device_id}/group/{group_id}/rooms?apikey={self.client_id}&locationId={location_id}",
+            read,
+        )
+        self._groups_dict.setdefault(device_id, {})[group_id] = group
 
     async def update_thermostat(
         self,

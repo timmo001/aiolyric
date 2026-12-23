@@ -3,6 +3,7 @@
 from collections.abc import AsyncGenerator
 from copy import deepcopy
 import logging
+from traceback import format_exception
 
 from aiohttp import ClientSession
 from aiointercept import aiointercept
@@ -27,6 +28,23 @@ class TokenClient(LyricClient):
     async def async_get_access_token(self) -> str:
         """Return the access token."""
         return ACCESS_TOKEN
+
+
+def assert_no_secrets(error: BaseException, *secrets: str) -> None:
+    """Check the token and other secrets are nowhere in an error.
+
+    An error raised from another, or while handling it, shows that one as well.
+    """
+    assert error.__cause__ is None
+    assert error.__context__ is None
+    for text in (
+        str(error),
+        repr(error),
+        repr(vars(error)),
+        "".join(format_exception(error)),
+    ):
+        for secret in (ACCESS_TOKEN, *secrets):
+            assert secret not in text
 
 
 @pytest.fixture
