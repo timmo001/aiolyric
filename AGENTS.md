@@ -17,8 +17,9 @@ uses it.
 
 - Changes go straight to `master` once the user has reviewed them, with a short
   imperative commit subject. Don't commit or push before that review.
-- Renovate opens pull requests for dependency updates, and merges them once the
-  required checks pass.
+- Upkeep makes the dependency updates, not Renovate, and only pushes one after
+  `mise run check` passes. One that only changes workflows is left to CI.
+  `renovate.json` turns Renovate off, and Upkeep reads its other settings.
 - Pushing doesn't release anything. A published GitHub release does.
 - `tooling.yml` records the Home Assistant Core release aiolyric was last
   reviewed against. Set `reviewed` once a newer one has been reviewed.

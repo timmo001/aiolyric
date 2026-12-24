@@ -1,5 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "enabled": false,
   "extends": ["github>timmo001/renovate-config"],
   "automerge": true,
   "customDatasources": {
@@ -49,6 +50,11 @@
       ],
       "groupName": "Home Assistant Python",
       "groupSlug": "home-assistant-python",
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "Home Assistant's aiohttp pin has no release date, so a minimum age would hold it back forever.",
+      "matchDatasources": ["custom.home-assistant-aiohttp"],
       "minimumReleaseAge": null
     },
     {

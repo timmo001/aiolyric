@@ -1,7 +1,7 @@
 ---
 # Tool releases aiolyric was last reviewed against. Upkeep's drift job compares
 # each with the newest release and hands a moved one to an agent to review, with
-# the note below. Renovate follows Core's Python and aiohttp versions.
+# the note below. Upkeep's updates follow Core's Python and aiohttp versions.
 tools:
   - repo: home-assistant/core
     reviewed: 2026.12.3
