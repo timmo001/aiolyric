@@ -154,7 +154,7 @@ release = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "aiohttp", specifier = ">=3.14.4" }]
+requires-dist = [{ name = "aiohttp", specifier = ">=3.14.5" }]
 
 [package.metadata.requires-dev]
 dev = [
